@@ -180,7 +180,22 @@ export default function AdminSettingsPage() {
               </div>
               <Switch 
                 checked={settings.maintenanceMode === "true"}
-                onCheckedChange={(checked) => setSettings({...settings, maintenanceMode: String(checked)})}
+                onCheckedChange={async (checked) => {
+                  const prev = settings.maintenanceMode;
+                  setSettings((s) => ({ ...s, maintenanceMode: String(checked) }));
+                  try {
+                    const res = await fetch("/api/superadmin/maintenance", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ enabled: checked }),
+                    });
+                    if (!res.ok) throw new Error("fail");
+                    window.dispatchEvent(new CustomEvent("maintenance-mode-changed", { detail: checked }));
+                  } catch {
+                    setSettings((s) => ({ ...s, maintenanceMode: prev }));
+                    alert("Error al actualizar el modo mantenimiento");
+                  }
+                }}
               />
             </div>
           </CardContent>

@@ -13,6 +13,7 @@ import {
   CreditCard,
   Plus,
   RefreshCw,
+  Wrench,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,8 @@ import {
 export default function SuperAdminDashboard() {
   const [institutions, setInstitutions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [maintenanceMode, setMaintenanceMode] = useState(false);
+  const [togglingMaintenance, setTogglingMaintenance] = useState(false);
 
   // Create form
   const [createOpen, setCreateOpen] = useState(false);
@@ -105,9 +108,56 @@ export default function SuperAdminDashboard() {
 
   useEffect(() => {
     fetchInstitutions();
+    fetchMaintenanceStatus();
     const interval = setInterval(fetchInstitutions, 5000);
-    return () => clearInterval(interval);
+    const onSync = (e: Event) => {
+      const detail = (e as CustomEvent<boolean>).detail;
+      if (typeof detail === "boolean") setMaintenanceMode(detail);
+    };
+    window.addEventListener("maintenance-mode-changed", onSync);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("maintenance-mode-changed", onSync);
+    };
   }, []);
+
+  const fetchMaintenanceStatus = async () => {
+    try {
+      const res = await fetch(`/api/superadmin/maintenance?t=${Date.now()}`, { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        setMaintenanceMode(data?.enabled === true);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleToggleMaintenance = async () => {
+    if (togglingMaintenance) return;
+    setTogglingMaintenance(true);
+    const next = !maintenanceMode;
+    try {
+      const res = await fetch("/api/superadmin/maintenance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: next }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const enabled = data?.enabled === true;
+        setMaintenanceMode(enabled);
+        window.dispatchEvent(new CustomEvent("maintenance-mode-changed", { detail: enabled }));
+      } else {
+        const err = await res.json().catch(() => null);
+        alert(err?.message || "No se pudo cambiar el modo mantenimiento");
+      }
+    } catch {
+      alert("Error de conexión");
+    } finally {
+      setTogglingMaintenance(false);
+    }
+  };
 
   const fetchInstitutions = async () => {
     try {
@@ -198,7 +248,27 @@ export default function SuperAdminDashboard() {
           <h1 className="text-3xl font-bold text-white">Consola de Súper Administración</h1>
           <p className="text-slate-400 mt-1 text-sm">Gestión global de contratos, colegios y suscripciones B2B de Leyópolis.</p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
+          <Button
+            variant={maintenanceMode ? "default" : "outline"}
+            onClick={handleToggleMaintenance}
+            disabled={togglingMaintenance}
+            className={
+              maintenanceMode
+                ? "gap-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-semibold shadow-lg shadow-amber-900/30 rounded-xl h-11 px-4"
+                : "gap-2 border-white/10 hover:bg-white/5 text-slate-300 rounded-xl h-11 px-4"
+            }
+          >
+            {togglingMaintenance ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Wrench className="h-4 w-4" />
+            )}
+            {maintenanceMode ? "Mantenimiento: ACTIVO" : "Mantenimiento"}
+            {maintenanceMode && (
+              <span className="h-2 w-2 rounded-full bg-red-600 animate-pulse" />
+            )}
+          </Button>
           <Button 
             variant="outline" 
             onClick={handleSyncDb} 
@@ -317,7 +387,15 @@ export default function SuperAdminDashboard() {
               <div className="space-y-4">
                 <div className="flex items-center gap-2">
                   <Badge className="bg-indigo-500/20 text-indigo-300 border-none px-3 py-1">Panel Global Leyópolis</Badge>
-                  <Badge className="bg-emerald-500/20 text-emerald-300 border-none px-3 py-1">Estado de Servidores: OK</Badge>
+                  {maintenanceMode ? (
+                    <Badge className="bg-amber-500/20 text-amber-300 border border-amber-500/40 px-3 py-1">
+                      Modo Mantenimiento: Activo
+                    </Badge>
+                  ) : (
+                    <Badge className="bg-emerald-500/20 text-emerald-300 border-none px-3 py-1">
+                      Estado de Servidores: OK
+                    </Badge>
+                  )}
                 </div>
                 <div>
                   <h2 className="text-4xl font-black text-white mb-2">Visión de Plataforma</h2>

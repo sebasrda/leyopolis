@@ -23,7 +23,8 @@ import {
   HelpCircle,
   BookMarked,
   ShieldCheck,
-  ExternalLink
+  ExternalLink,
+  Wrench
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -202,6 +203,52 @@ export default function DashboardLayout({ children, serverXp, serverLevel, serve
       setStableRole(nextRole);
     }
   }, [session?.user?.role, stableRole]);
+
+  const [maintenanceMode, setMaintenanceMode] = useState(false);
+  const [togglingMaintenance, setTogglingMaintenance] = useState(false);
+
+  useEffect(() => {
+    if (role !== "SUPERADMIN") return;
+    let cancelled = false;
+    fetch(`/api/superadmin/maintenance?t=${Date.now()}`, { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data) setMaintenanceMode(data.enabled === true);
+      })
+      .catch(() => {});
+
+    const onSync = (e: Event) => {
+      const detail = (e as CustomEvent<boolean>).detail;
+      if (typeof detail === "boolean") setMaintenanceMode(detail);
+    };
+    window.addEventListener("maintenance-mode-changed", onSync);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("maintenance-mode-changed", onSync);
+    };
+  }, [role]);
+
+  const handleToggleMaintenance = async () => {
+    if (role !== "SUPERADMIN" || togglingMaintenance) return;
+    setTogglingMaintenance(true);
+    try {
+      const res = await fetch("/api/superadmin/maintenance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: !maintenanceMode }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const enabled = data?.enabled === true;
+        setMaintenanceMode(enabled);
+        window.dispatchEvent(new CustomEvent("maintenance-mode-changed", { detail: enabled }));
+      }
+    } catch {
+      // ignore
+    } finally {
+      setTogglingMaintenance(false);
+    }
+  };
 
   // ── Global search: live dropdown ────────────────────────────────
   const [searchResults, setSearchResults] = useState<Array<{ id: string; title: string; author: string; coverImage: string | null }>>([]);
@@ -597,9 +644,32 @@ export default function DashboardLayout({ children, serverXp, serverLevel, serve
 
           <div className="flex items-center gap-4">
             {role === "SUPERADMIN" && (
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={maintenanceMode ? "default" : "outline"}
+                  onClick={handleToggleMaintenance}
+                  disabled={togglingMaintenance}
+                  title={maintenanceMode ? "Desactivar modo mantenimiento" : "Activar modo mantenimiento"}
+                  className={
+                    maintenanceMode
+                      ? "h-7 px-2.5 text-xs gap-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-semibold rounded-full"
+                      : "h-7 px-2.5 text-xs gap-1.5 border-white/10 text-slate-300 hover:bg-white/10 rounded-full"
+                  }
+                >
+                  <Wrench className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">
+                    {maintenanceMode ? "Mantenimiento ON" : "Mantenimiento"}
+                  </span>
+                  {maintenanceMode && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-red-600 animate-pulse" />
+                  )}
+                </Button>
                 <Badge className="bg-purple-500/20 text-purple-300 border-purple-500/30 hover:bg-purple-500/20">
                   ⚡ Súper Admin
                 </Badge>
+              </div>
             )}
 
             {/* AI Tutor Header Button */}
